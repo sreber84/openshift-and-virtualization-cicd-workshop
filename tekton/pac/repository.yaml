@@ -8,7 +8,7 @@ metadata:
   name: workshop-app
   namespace: workshop-ci
 spec:
-  url: "https://github.com/YOUR_GITHUB_ORG/YOUR_GITHUB_REPO"
+  url: "https://github.com/simonreber/openshift-and-virtualization-cicd-workshop"
   # Optional: limit which branches/tags trigger PaC
   # branch_match is a regex
   git_provider:

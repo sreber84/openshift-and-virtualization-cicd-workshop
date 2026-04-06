@@ -43,9 +43,9 @@ spec:
       value: "{{ revision }}"
     - name: image-registry
       value: quay.io
-    # Replace YOUR_QUAY_ORG/YOUR_QUAY_REPO with your actual values
+    # Replace rhn_support_sreber/YOUR_ocp-ov-workshop with your actual values
     - name: image-repo
-      value: "YOUR_QUAY_ORG/workshop-app"
+      value: "rhn_support_sreber/workshop-app"
     # Use the git SHA as image tag for traceability
     - name: image-tag
       value: "{{ revision }}"
@@ -110,7 +110,7 @@ spec:
     - name: image-registry
       value: quay.io
     - name: image-repo
-      value: "YOUR_QUAY_ORG/workshop-app"
+      value: "rhn_support_sreber/workshop-app"
     - name: image-tag
       value: "{{ source_branch }}"
     - name: github-repo-url
@@ -154,7 +154,7 @@ spec:
     - name: image-registry
       value: quay.io
     - name: image-repo
-      value: "YOUR_QUAY_ORG/workshop-app"
+      value: "rhn_support_sreber/workshop-app"
     - name: image-tag
       value: "{{ source_branch }}"
     - name: github-repo-url

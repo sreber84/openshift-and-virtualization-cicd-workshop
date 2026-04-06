@@ -10,7 +10,7 @@
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
-  name: workshop-build
+  name: workshop-build-pipeline
   namespace: workshop-ci
   annotations:
     # ── Pipelines as Code event annotations ─────────────────────────────────

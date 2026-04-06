@@ -6,7 +6,7 @@ weight: 1
 tags: ["intro", "prerequisites", "openshift"]
 ---
 
-## What Are We Building today Simon?
+## What Are We Building?
 
 This workshop walks you through a complete, production-style CI/CD pipeline running entirely on **Red Hat OpenShift**. By the end you will have:
 

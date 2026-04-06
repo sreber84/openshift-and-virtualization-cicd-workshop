@@ -1,12 +1,12 @@
 ---
 title: "01 · Overview & Prerequisites"
 description: "What we're building, why it matters, and what you need before starting."
-date: 2024-01-01
+date: 2026-04-06
 weight: 1
 tags: ["intro", "prerequisites", "openshift"]
 ---
 
-## What Are We Building?
+## What Are We Building today Simon?
 
 This workshop walks you through a complete, production-style CI/CD pipeline running entirely on **Red Hat OpenShift**. By the end you will have:
 

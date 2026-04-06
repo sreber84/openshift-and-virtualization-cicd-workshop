@@ -1,175 +1,132 @@
 ---
-# Pipelines as Code — PipelineRun template
-#
-# PaC reads this file from the .tekton/ directory of the repository.
-# It automatically creates a PipelineRun when a GitHub event matches
-# the annotations below.
-#
-# Annotations reference: https://pipelinesascode.com/docs/guide/authoringprs/
-#
 apiVersion: tekton.dev/v1
-kind: PipelineRun
+kind: Pipeline
 metadata:
   name: workshop-build-pipeline
   namespace: workshop-ci
-  annotations:
-    # ── Pipelines as Code event annotations ─────────────────────────────────
-    # Trigger on push to main branch AND any tag starting with 'v'
-    pipelinesascode.tekton.dev/on-event: "[push]"
-    pipelinesascode.tekton.dev/on-target-branch: "[main, refs/tags/v*]"
-
-    # Maximum number of concurrent PipelineRuns kept (older ones are pruned)
-    pipelinesascode.tekton.dev/max-keep-runs: "5"
-
-    # Human-readable task list shown in GitHub PR/commit check
-    pipelinesascode.tekton.dev/task: >-
-      [git-clone]
+  labels:
+    app.kubernetes.io/part-of: workshop
 spec:
-  # Reference to the Pipeline defined in tekton/pipeline.yaml
-  pipelineRef:
-    name: workshop-build-pipeline
+  description: >-
+    Workshop CI pipeline:
+      1. Clone the repository
+      2. Build the Hugo static site
+      3. Build & push container image to Quay
+      4. Update Helm values with new image tag → triggers ArgoCD sync
 
-  # ── Determine environment based on ref ──────────────────────────────────
-  # PaC exposes these variables automatically:
-  #   {{ repo_url }}        → https://github.com/org/repo
-  #   {{ revision }}        → commit SHA or tag
-  #   {{ source_branch }}   → branch name or tag name
-  #   {{ target_branch }}   → target (same as source for push)
-  #
   params:
     - name: git-url
-      value: "{{ repo_url }}"
+      type: string
+      description: Source git repository URL
     - name: git-revision
-      value: "{{ revision }}"
+      type: string
+      default: main
+      description: Git revision (branch, tag, or SHA) to build
     - name: image-registry
-      value: quay.io
-    # Replace rhn_support_sreber/YOUR_ocp-ov-workshop with your actual values
+      type: string
+      default: quay.io
+      description: Container image registry host
     - name: image-repo
-      value: "rhn_support_sreber/workshop-app"
-    # Use the git SHA as image tag for traceability
+      type: string
+      description: "Registry repository path (e.g. myorg/workshop-app)"
     - name: image-tag
-      value: "{{ revision }}"
-    - name: github-repo-url
-      value: "{{ repo_url }}"
-    # Determine which Helm values file to update based on branch/tag:
-    # - main branch   → values-dev.yaml
-    # - v*-rc* tag    → values-test.yaml
-    # - v*.*.* tag    → values-prod.yaml
-    # PaC doesn't support conditional params natively; we use a simple convention:
-    # the update-helm-values task always updates values-dev.yaml for branch pushes,
-    # and values-test.yaml / values-prod.yaml for tags via separate PipelineRun
-    # definitions below.
+      type: string
+      description: Tag for the built container image (typically git SHA or tag)
     - name: helm-values-file
-      value: helm/workshop-app/values-dev.yaml
+      type: string
+      default: helm/workshop-app/values-dev.yaml
+      description: Helm values file to update with new image tag
     - name: helm-values-file-branch
-      value: main
+      type: string
+      default: main
+      description: Branch to commit Helm values update to
+    - name: github-repo-url
+      type: string
+      description: HTTPS URL of the GitHub repo (for git push of values update)
 
   workspaces:
     - name: shared-workspace
-      persistentVolumeClaim:
-        claimName: workshop-pipeline-pvc
+      description: Shared PVC workspace for all pipeline steps
     - name: quay-credentials
-      secret:
-        secretName: quay-credentials
+      description: Docker config secret for Quay registry push
     - name: github-token
-      secret:
-        secretName: github-token
+      description: Secret with GitHub PAT for pushing updated Helm values
 
-  taskRunSpecs:
-    - pipelineTaskName: build-push-image
-      stepSpecs:
-        - name: build
-          computeResources:
-            requests:
-              memory: "512Mi"
-              cpu: "500m"
-            limits:
-              memory: "1Gi"
-              cpu: "1"
+  tasks:
+    # ── Task 1: Clone ────────────────────────────────────────────────────────
+    - name: clone
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: git-clone
+          - name: namespace
+            value: openshift-pipelines
+      params:
+        - name: url
+          value: $(params.git-url)
+        - name: revision
+          value: $(params.git-revision)
+        - name: deleteExisting
+          value: "true"
+      workspaces:
+        - name: output
+          workspace: shared-workspace
 
----
-# ── PipelineRun for Release Candidate tags (v*-rc*) → workshop-test ────────
-apiVersion: tekton.dev/v1
-kind: PipelineRun
-metadata:
-  name: workshop-build-rc
-  namespace: workshop-ci
-  annotations:
-    pipelinesascode.tekton.dev/on-event: "[push]"
-    pipelinesascode.tekton.dev/on-target-branch: "[refs/tags/v*-rc*]"
-    pipelinesascode.tekton.dev/max-keep-runs: "5"
-    pipelinesascode.tekton.dev/task: "[git-clone]"
-spec:
-  pipelineRef:
-    name: workshop-build-pipeline
-  params:
-    - name: git-url
-      value: "{{ repo_url }}"
-    - name: git-revision
-      value: "{{ revision }}"
-    - name: image-registry
-      value: quay.io
-    - name: image-repo
-      value: "rhn_support_sreber/workshop-app"
-    - name: image-tag
-      value: "{{ source_branch }}"
-    - name: github-repo-url
-      value: "{{ repo_url }}"
-    - name: helm-values-file
-      value: helm/workshop-app/values-test.yaml
-    - name: helm-values-file-branch
-      value: main
-  workspaces:
-    - name: shared-workspace
-      persistentVolumeClaim:
-        claimName: workshop-pipeline-pvc
-    - name: quay-credentials
-      secret:
-        secretName: quay-credentials
-    - name: github-token
-      secret:
-        secretName: github-token
+    # ── Task 2: Build Hugo site ──────────────────────────────────────────────
+    - name: build-hugo
+      taskRef:
+        kind: Task
+        name: build-hugo
+      runAfter:
+        - clone
+      params:
+        - name: source-dir
+          value: page
+      workspaces:
+        - name: source
+          workspace: shared-workspace
 
----
-# ── PipelineRun for Release tags (v*.*.*) → workshop-prod ─────────────────
-apiVersion: tekton.dev/v1
-kind: PipelineRun
-metadata:
-  name: workshop-build-release
-  namespace: workshop-ci
-  annotations:
-    pipelinesascode.tekton.dev/on-event: "[push]"
-    # Match vX.Y.Z but NOT rc tags
-    pipelinesascode.tekton.dev/on-target-branch: "[refs/tags/v*.*.*]"
-    pipelinesascode.tekton.dev/max-keep-runs: "5"
-    pipelinesascode.tekton.dev/task: "[git-clone]"
-spec:
-  pipelineRef:
-    name: workshop-build-pipeline
-  params:
-    - name: git-url
-      value: "{{ repo_url }}"
-    - name: git-revision
-      value: "{{ revision }}"
-    - name: image-registry
-      value: quay.io
-    - name: image-repo
-      value: "rhn_support_sreber/workshop-app"
-    - name: image-tag
-      value: "{{ source_branch }}"
-    - name: github-repo-url
-      value: "{{ repo_url }}"
-    - name: helm-values-file
-      value: helm/workshop-app/values-prod.yaml
-    - name: helm-values-file-branch
-      value: main
-  workspaces:
-    - name: shared-workspace
-      persistentVolumeClaim:
-        claimName: workshop-pipeline-pvc
-    - name: quay-credentials
-      secret:
-        secretName: quay-credentials
-    - name: github-token
-      secret:
-        secretName: github-token
+    # ── Task 3: Build & push container image ────────────────────────────────
+    - name: build-push-image
+      taskRef:
+        kind: Task
+        name: buildah-build-push
+      runAfter:
+        - build-hugo
+      params:
+        - name: IMAGE
+          value: $(params.image-registry)/$(params.image-repo):$(params.image-tag)
+        - name: DOCKERFILE
+          value: Dockerfile
+        - name: CONTEXT
+          value: .
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: dockerconfig
+          workspace: quay-credentials
+
+    # ── Task 4: Update Helm values → triggers ArgoCD ────────────────────────
+    - name: update-image-tag
+      taskRef:
+        kind: Task
+        name: update-helm-values
+      runAfter:
+        - build-push-image
+      params:
+        - name: git-url
+          value: $(params.github-repo-url)
+        - name: git-branch
+          value: $(params.helm-values-file-branch)
+        - name: values-file
+          value: $(params.helm-values-file)
+        - name: image-tag
+          value: $(params.image-tag)
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: github-token
+          workspace: github-token
